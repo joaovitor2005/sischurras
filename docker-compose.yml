@@ -1,0 +1,59 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sischurras-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sischurras}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sischurras123}
+      POSTGRES_DB: ${POSTGRES_DB:-sischurras}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sischurras}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sischurras-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sischurras}:${POSTGRES_PASSWORD:-sischurras123}@postgres:5432/${POSTGRES_DB:-sischurras}?schema=public
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+      NODE_ENV: production
+    volumes:
+      - uploads_data:/app/public/uploads
+    ports:
+      - "3000:3000"
+    command: >
+      sh -c "npx prisma migrate deploy &&
+             node -e \"require('./prisma/seed-prod.js').run()\" 2>/dev/null || true &&
+             node server.js"
+
+  nginx:
+    image: nginx:alpine
+    container_name: sischurras-nginx
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - uploads_data:/app/public/uploads:ro
+
+volumes:
+  postgres_data:
+  uploads_data:

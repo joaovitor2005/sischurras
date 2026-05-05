@@ -1,0 +1,225 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum Role {
+  ADMIN
+  ATENDENTE
+}
+
+enum OrderType {
+  BALCAO
+  DELIVERY
+  MESA
+}
+
+enum OrderStatus {
+  ABERTO
+  EM_PREPARO
+  PRONTO
+  ENTREGUE
+  CANCELADO
+}
+
+enum PaymentMethod {
+  DINHEIRO
+  CARTAO_CREDITO
+  CARTAO_DEBITO
+  PIX
+}
+
+enum CashMovementType {
+  SUPRIMENTO
+  SANGRIA
+}
+
+// ─── Models ───────────────────────────────────────────────────────────────────
+
+model User {
+  id               String    @id @default(cuid())
+  nome             String
+  email            String    @unique
+  senhaHash        String
+  role             Role      @default(ATENDENTE)
+  ativo            Boolean   @default(true)
+  primeiroLogin    Boolean   @default(true)
+  tentativasFalhas Int       @default(0)
+  bloqueadoAte     DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  pedidos          Pedido[]
+  caixasAbertos    Caixa[]            @relation("CaixaAbertura")
+  caixasFechados   Caixa[]            @relation("CaixaFechamento")
+  movimentacoes    MovimentacaoCaixa[]
+  logs             LogAuditoria[]
+
+  @@map("users")
+}
+
+model Cliente {
+  id            String   @id @default(cuid())
+  nome          String
+  cpf           String?  @unique
+  telefone      String?
+  rua           String?
+  numero        String?
+  bairro        String?
+  complemento   String?
+  referencia    String?
+  consentimento Boolean  @default(false)
+  anonimizado   Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  pedidos Pedido[]
+
+  @@index([nome])
+  @@index([telefone])
+  @@map("clientes")
+}
+
+model Categoria {
+  id       String    @id @default(cuid())
+  nome     String
+  ordem    Int       @default(0)
+  ativa    Boolean   @default(true)
+
+  produtos Produto[]
+
+  @@map("categorias")
+}
+
+model Produto {
+  id             String   @id @default(cuid())
+  nome           String
+  descricao      String?
+  categoriaId    String
+  precoCentavos  Int
+  disponivel     Boolean  @default(true)
+  imagemUrl      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  categoria   Categoria    @relation(fields: [categoriaId], references: [id])
+  itensPedido ItemPedido[]
+
+  @@index([categoriaId])
+  @@index([disponivel])
+  @@map("produtos")
+}
+
+model Pedido {
+  id                  String      @id @default(cuid())
+  numero              Int
+  tipo                OrderType
+  mesa                Int?
+  clienteId           String?
+  atendenteId         String
+  status              OrderStatus @default(ABERTO)
+  totalCentavos       Int         @default(0)
+  taxaEntregaCentavos Int         @default(0)
+  observacao          String?
+  motivoCancelamento  String?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  cliente   Cliente?     @relation(fields: [clienteId], references: [id])
+  atendente User         @relation(fields: [atendenteId], references: [id])
+  itens     ItemPedido[]
+  pagamentos Pagamento[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([atendenteId])
+  @@index([clienteId])
+  @@map("pedidos")
+}
+
+model ItemPedido {
+  id                    String  @id @default(cuid())
+  pedidoId              String
+  produtoId             String
+  quantidade            Int
+  precoUnitarioCentavos Int
+  observacao            String?
+  subtotalCentavos      Int
+
+  pedido  Pedido  @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  produto Produto @relation(fields: [produtoId], references: [id])
+
+  @@index([pedidoId])
+  @@map("itens_pedido")
+}
+
+model Pagamento {
+  id            String        @id @default(cuid())
+  pedidoId      String
+  metodo        PaymentMethod
+  valorCentavos Int
+  trocoCentavos Int           @default(0)
+  createdAt     DateTime      @default(now())
+
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@index([pedidoId])
+  @@map("pagamentos")
+}
+
+model Caixa {
+  id                      String    @id @default(cuid())
+  abertoPorId             String
+  fechadoPorId            String?
+  valorAberturaCentavos   Int
+  valorFechamentoCentavos Int?
+  dataAbertura            DateTime  @default(now())
+  dataFechamento          DateTime?
+  observacao              String?
+
+  abertoPor     User               @relation("CaixaAbertura", fields: [abertoPorId], references: [id])
+  fechadoPor    User?              @relation("CaixaFechamento", fields: [fechadoPorId], references: [id])
+  movimentacoes MovimentacaoCaixa[]
+
+  @@map("caixas")
+}
+
+model MovimentacaoCaixa {
+  id            String           @id @default(cuid())
+  caixaId       String
+  tipo          CashMovementType
+  valorCentavos Int
+  motivo        String
+  usuarioId     String
+  createdAt     DateTime         @default(now())
+
+  caixa   Caixa @relation(fields: [caixaId], references: [id])
+  usuario User  @relation(fields: [usuarioId], references: [id])
+
+  @@index([caixaId])
+  @@map("movimentacoes_caixa")
+}
+
+model LogAuditoria {
+  id          String   @id @default(cuid())
+  usuarioId   String
+  acao        String
+  entidade    String
+  entidadeId  String
+  dadosAntes  Json?
+  dadosDepois Json?
+  createdAt   DateTime @default(now())
+
+  usuario User @relation(fields: [usuarioId], references: [id])
+
+  @@index([entidade, entidadeId])
+  @@index([usuarioId])
+  @@index([createdAt])
+  @@map("logs_auditoria")
+}
